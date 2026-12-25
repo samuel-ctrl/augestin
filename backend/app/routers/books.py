@@ -22,6 +22,7 @@ from app.services.book import (
 )
 from app.services.book_recap import create_or_update_book_recap, get_book_recap
 from app.services.subject import get_subject
+from app.services.topic_progress import get_topic_progress
 
 router = APIRouter(tags=["books"])
 
@@ -230,7 +231,12 @@ async def list_student_book_quizzes(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """List assigned books that have quiz questions across topics."""
+    """List the topic quizzes a student can play in the Learning Zone.
+
+    One item per topic that has questions, because a live room plays one
+    topic's quiz. A topic is unlocked by the same rule as self-study: once the
+    topic before it is complete.
+    """
     student = require_student(request)
 
     query = (
@@ -240,21 +246,6 @@ async def list_student_book_quizzes(
         .order_by(Book.created_at.asc())
     )
     results = list((await db.execute(query)).scalars().all())
-
-    book_ids = [b.id for b in results]
-
-    # Count questions per book via topics
-    from sqlalchemy import func
-    from app.models.topic import Topic
-    from app.models.question import Question
-
-    q_count_result = await db.execute(
-        select(Topic.book_id, func.count(Question.id))
-        .join(Question, Question.topic_id == Topic.id)
-        .where(Topic.book_id.in_(book_ids))
-        .group_by(Topic.book_id)
-    )
-    q_counts = dict(q_count_result.all())
 
     subject_ids = list({b.subject_id for b in results})
     subject_names: dict = {}
@@ -266,18 +257,21 @@ async def list_student_book_quizzes(
 
     items = []
     for book in results:
-        qcount = q_counts.get(book.id, 0)
-        if qcount == 0:
-            continue
-        items.append({
-            "book_id": str(book.id),
-            "book_title": book.title,
-            "book_thumbnail_url": book.thumbnail_url,
-            "subject_id": str(book.subject_id),
-            "subject_name": subject_names.get(book.subject_id, ""),
-            "question_count": qcount,
-            "is_quiz_unlocked": True,  # Topic 0 is always unlocked
-        })
+        for topic in await get_topic_progress(db, student_id=student.id, book_id=book.id):
+            if topic.question_count == 0:
+                continue
+            items.append({
+                "topic_id": str(topic.topic_id),
+                "topic_title": topic.topic_title,
+                "topic_position": topic.position,
+                "book_id": str(book.id),
+                "book_title": book.title,
+                "book_thumbnail_url": book.thumbnail_url,
+                "subject_id": str(book.subject_id),
+                "subject_name": subject_names.get(book.subject_id, ""),
+                "question_count": topic.question_count,
+                "is_quiz_unlocked": topic.is_unlocked,
+            })
 
     return {"items": items}
 

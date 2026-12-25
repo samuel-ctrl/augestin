@@ -253,7 +253,11 @@ export interface LiveQuizAnswer {
   is_correct?: boolean;
 }
 
+/** One topic's quiz; live rooms are created per topic. */
 export interface LearningZoneQuiz {
+  topic_id: string;
+  topic_title: string;
+  topic_position: number;
   book_id: string;
   book_title: string;
   book_thumbnail_url?: string;

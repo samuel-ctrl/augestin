@@ -17,10 +17,10 @@ export default function LearningZoneQuizList() {
   const [creatingRoomFor, setCreatingRoomFor] = useState<string | null>(null);
 
   const handlePlayMultiplayer = async (quiz: LearningZoneQuiz) => {
-    setCreatingRoomFor(quiz.book_id);
+    setCreatingRoomFor(quiz.topic_id);
     try {
-      const res = await api.post<LiveQuizRoomSnapshot>("/quiz-rooms", { book_id: quiz.book_id });
-      navigate(`/quiz-sets/${quiz.book_id}/live/${res.data.code}`);
+      const res = await api.post<LiveQuizRoomSnapshot>("/quiz-rooms", { topic_id: quiz.topic_id });
+      navigate(`/quiz-sets/${quiz.topic_id}/live/${res.data.code}`);
     } catch (err) {
       showApiError(err, "Failed to create room. Please try again.");
     } finally {
@@ -36,6 +36,7 @@ export default function LearningZoneQuizList() {
       const q = params.search.toLowerCase();
       items = items.filter(
         (item) =>
+          item.topic_title.toLowerCase().includes(q) ||
           item.book_title.toLowerCase().includes(q) ||
           item.subject_name.toLowerCase().includes(q),
       );
@@ -66,7 +67,17 @@ export default function LearningZoneQuizList() {
         />
       ),
     },
-    { key: "book_title", label: "Title", sortable: false },
+    {
+      key: "topic_title",
+      label: "Topic",
+      sortable: false,
+      render: (_val, row) => (
+        <div>
+          <div className="font-medium text-gray-900 dark:text-gray-50">{row.topic_title}</div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">{row.book_title}</div>
+        </div>
+      ),
+    },
     { key: "subject_name", label: "Subject", sortable: false, width: "150px" },
     {
       key: "question_count",
@@ -84,10 +95,10 @@ export default function LearningZoneQuizList() {
         row.is_quiz_unlocked ? (
           <button
             onClick={(e) => { e.stopPropagation(); handlePlayMultiplayer(row); }}
-            disabled={creatingRoomFor === row.book_id}
+            disabled={creatingRoomFor === row.topic_id}
             className="px-3 py-1 text-xs bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
           >
-            {creatingRoomFor === row.book_id ? "Creating..." : "Play Multiplayer"}
+            {creatingRoomFor === row.topic_id ? "Creating..." : "Play Multiplayer"}
           </button>
         ) : (
           <span className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
@@ -95,7 +106,7 @@ export default function LearningZoneQuizList() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
-            Watch video to unlock
+            Finish the previous topic to unlock
           </span>
         ),
     },
@@ -107,8 +118,8 @@ export default function LearningZoneQuizList() {
       <DataTable<LearningZoneQuiz>
         fetchFn={fetchQuizzes}
         columns={columns}
-        searchPlaceholder="Search learning zone quizzes..."
-        rowKey={(q) => q.book_id}
+        searchPlaceholder="Search topics, books or subjects..."
+        rowKey={(q) => q.topic_id}
         renderCard={(row) => (
           <div className={`rounded-lg border p-4 transition-all ${
             row.is_quiz_unlocked
@@ -133,9 +144,11 @@ export default function LearningZoneQuizList() {
             <h3 className={`font-semibold text-sm line-clamp-2 ${
               row.is_quiz_unlocked ? "text-gray-900 dark:text-gray-50" : "text-gray-500 dark:text-gray-400"
             }`}>
-              {row.book_title}
+              {row.topic_title}
             </h3>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{row.subject_name}</p>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 line-clamp-1">
+              {row.book_title} · {row.subject_name}
+            </p>
             <div className="flex items-center justify-between mt-3">
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {row.question_count} Q{row.question_count !== 1 ? "s" : ""}
@@ -143,10 +156,10 @@ export default function LearningZoneQuizList() {
               {row.is_quiz_unlocked ? (
                 <button
                   onClick={() => handlePlayMultiplayer(row)}
-                  disabled={creatingRoomFor === row.book_id}
+                  disabled={creatingRoomFor === row.topic_id}
                   className="px-3 py-1 text-xs bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
                 >
-                  {creatingRoomFor === row.book_id ? "Creating..." : "Play Multiplayer"}
+                  {creatingRoomFor === row.topic_id ? "Creating..." : "Play Multiplayer"}
                 </button>
               ) : (
                 <span className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
@@ -154,7 +167,7 @@ export default function LearningZoneQuizList() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                       d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                   </svg>
-                  Watch video to unlock
+                  Finish the previous topic to unlock
                 </span>
               )}
             </div>
