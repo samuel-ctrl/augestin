@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,6 +12,14 @@ class Topic(AuditBase):
     __table_args__ = (
         Index("ix_topics_book_id", "book_id"),
         Index("ix_topics_book_position", "book_id", "position"),
+        CheckConstraint(
+            "video_start_seconds IS NULL OR video_start_seconds >= 0",
+            name="ck_topics_video_start_non_negative",
+        ),
+        CheckConstraint(
+            "video_end_seconds IS NULL OR video_end_seconds > COALESCE(video_start_seconds, 0)",
+            name="ck_topics_video_end_after_start",
+        ),
     )
 
     book_id: Mapped[uuid.UUID] = mapped_column(
@@ -20,6 +28,11 @@ class Topic(AuditBase):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The part of the video this topic shows. Both NULL = the whole video.
+    # Either may be set alone: start only plays to the end, end only plays
+    # from the beginning. Lets one recording be split across topics.
+    video_start_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    video_end_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Relationships

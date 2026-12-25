@@ -25,6 +25,25 @@ SUPPORTED_NODE_TYPES = {
 MAX_CONTENT_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
+class _Unset:
+    """Marks an update argument the caller did not send (distinct from None)."""
+
+
+UNSET = _Unset()
+
+
+def validate_video_segment(video_url: str | None, start: int | None, end: int | None) -> None:
+    """The part of the video a topic shows. Both None means the whole video."""
+    if start is None and end is None:
+        return
+    if not video_url:
+        raise ValueError("A video segment needs a video URL")
+    if start is not None and start < 0:
+        raise ValueError("Video start time cannot be negative")
+    if end is not None and end <= (start or 0):
+        raise ValueError("Video end time must be after the start time")
+
+
 def validate_and_clean_content(content: dict) -> dict:
     """Validate Tiptap JSON content and strip unsupported node types."""
     if not isinstance(content, dict):
@@ -60,6 +79,8 @@ async def create_topic(
     title: str,
     video_url: str | None = None,
     image_url: str | None = None,
+    video_start_seconds: int | None = None,
+    video_end_seconds: int | None = None,
 ) -> Topic:
     # At least one media source is required
     if not video_url and not image_url:
@@ -73,6 +94,7 @@ async def create_topic(
         validate_url(video_url)
     if image_url:
         validate_url(image_url)
+    validate_video_segment(video_url, video_start_seconds, video_end_seconds)
 
     position = await _next_position(db, book_id)
 
@@ -81,6 +103,8 @@ async def create_topic(
         title=title,
         position=position,
         video_url=video_url,
+        video_start_seconds=video_start_seconds,
+        video_end_seconds=video_end_seconds,
         image_url=image_url,
     )
     db.add(topic)
@@ -107,19 +131,31 @@ async def update_topic(
     title: str | None = None,
     video_url: str | None = None,
     image_url: str | None = None,
+    video_start_seconds: int | None | _Unset = UNSET,
+    video_end_seconds: int | None | _Unset = UNSET,
 ) -> Topic:
-    if title is not None:
-        topic.title = title
+    # Validate the topic as it will be after the update, before touching it,
+    # so a rejected update leaves the loaded object unchanged.
+    new_video_url = topic.video_url if video_url is None else video_url
+    new_image_url = topic.image_url if image_url is None else image_url
+    new_start = topic.video_start_seconds if isinstance(video_start_seconds, _Unset) else video_start_seconds
+    new_end = topic.video_end_seconds if isinstance(video_end_seconds, _Unset) else video_end_seconds
+
     if video_url is not None:
         validate_url(video_url)
-        topic.video_url = video_url
     if image_url is not None:
         validate_url(image_url)
-        topic.image_url = image_url
-
     # Ensure at least one media source remains after update
-    if not topic.video_url and not topic.image_url:
+    if not new_video_url and not new_image_url:
         raise ValueError("A topic must have at least a video_url or an image_url")
+    validate_video_segment(new_video_url, new_start, new_end)
+
+    if title is not None:
+        topic.title = title
+    topic.video_url = new_video_url
+    topic.image_url = new_image_url
+    topic.video_start_seconds = new_start
+    topic.video_end_seconds = new_end
 
     await db.commit()
     await db.refresh(topic)

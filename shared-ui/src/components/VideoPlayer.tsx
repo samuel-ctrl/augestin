@@ -3,9 +3,12 @@ import { isGoogleDriveUrl, toEmbedUrl } from "../utils/googleDrive";
 import { isYouTubeUrl, toYouTubeEmbedUrl } from "../utils/youtube";
 import { isVimeoUrl, toVimeoEmbedUrl } from "../utils/vimeo";
 import { isInstagramUrl, toInstagramEmbedUrl } from "../utils/instagram";
+import { canPlaySegment, formatSegment, hasSegment, type VideoSegment } from "../utils/videoSegment";
 
 interface VideoPlayerProps {
   src: string;
+  /** Play only this part of the video. Omitted or empty: the whole video. */
+  segment?: VideoSegment | null;
   startPosition?: number;
   onProgress?: (data: { watchPercentage: number; lastPositionSeconds: number }) => void;
   progressInterval?: number;
@@ -13,27 +16,63 @@ interface VideoPlayerProps {
 
 export function VideoPlayer({
   src,
+  segment,
   startPosition = 0,
   onProgress,
   progressInterval = 10000,
 }: VideoPlayerProps) {
+  const clip = hasSegment(segment) ? segment : null;
+  // Primitives, so effects re-run only when the times change, not on every
+  // render's fresh segment object.
+  const clipStart = clip?.start ?? null;
+  const clipEnd = clip?.end ?? null;
+
+  let player: React.ReactNode;
   if (isGoogleDriveUrl(src)) {
-    return <DriveVideoPlayer src={src} />;
+    player = <DriveVideoPlayer src={src} />;
+  } else if (isYouTubeUrl(src)) {
+    player = <YouTubeVideoPlayer src={src} segment={clip} />;
+  } else if (isVimeoUrl(src)) {
+    player = <VimeoVideoPlayer src={src} clipStart={clipStart} clipEnd={clipEnd} />;
+  } else if (isInstagramUrl(src)) {
+    player = <InstagramVideoPlayer src={src} />;
+  } else {
+    player = (
+      <NativeVideoPlayer
+        src={src}
+        clipStart={clipStart}
+        clipEnd={clipEnd}
+        startPosition={startPosition}
+        onProgress={onProgress}
+        progressInterval={progressInterval}
+      />
+    );
   }
 
-  if (isYouTubeUrl(src)) {
-    return <YouTubeVideoPlayer src={src} />;
-  }
+  if (!clip) return <>{player}</>;
+  return (
+    <div>
+      {player}
+      <SegmentCaption segment={clip} enforced={canPlaySegment(src)} />
+    </div>
+  );
+}
 
-  if (isVimeoUrl(src)) {
-    return <VimeoVideoPlayer src={src} />;
+function SegmentCaption({ segment, enforced }: { segment: VideoSegment; enforced: boolean }) {
+  const range = formatSegment(segment);
+  if (enforced) {
+    return (
+      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        This topic plays <span className="font-medium">{range}</span> of the video.
+      </p>
+    );
   }
-
-  if (isInstagramUrl(src)) {
-    return <InstagramVideoPlayer src={src} />;
-  }
-
-  return <NativeVideoPlayer src={src} startPosition={startPosition} onProgress={onProgress} progressInterval={progressInterval} />;
+  // Drive and Instagram can't be trimmed: say which part to watch instead.
+  return (
+    <p className="mt-2 text-sm text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+      For this topic, watch <span className="font-semibold">{range}</span> of the video.
+    </p>
+  );
 }
 
 function DriveVideoPlayer({ src }: { src: string }) {
@@ -50,10 +89,11 @@ function DriveVideoPlayer({ src }: { src: string }) {
   );
 }
 
-function YouTubeVideoPlayer({ src }: { src: string }) {
+function YouTubeVideoPlayer({ src, segment }: { src: string; segment: VideoSegment | null }) {
   return (
     <EmbedVideoFrame
-      embedUrl={toYouTubeEmbedUrl(src)}
+      // The segment rides in the embed URL (start/end), which YouTube enforces.
+      embedUrl={toYouTubeEmbedUrl(src, segment)}
       // No sandbox: sandboxing the YouTube player breaks playback ("Video unavailable").
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       referrerPolicy="strict-origin-when-cross-origin"
@@ -63,10 +103,52 @@ function YouTubeVideoPlayer({ src }: { src: string }) {
   );
 }
 
-function VimeoVideoPlayer({ src }: { src: string }) {
+const VIMEO_PLAYER_ORIGIN = "https://player.vimeo.com";
+
+function VimeoVideoPlayer({ src, clipStart, clipEnd }: { src: string; clipStart: number | null; clipEnd: number | null }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const hasClip = clipStart !== null || clipEnd !== null;
+
+  // The embed URL sets where a segment starts (#t=), but Vimeo has no URL
+  // parameter for where it ends. So hold the segment through the player's
+  // message API: on each timeupdate, a time past the end pauses and rewinds
+  // to the start (ready to replay), and a seek before the start jumps back.
+  useEffect(() => {
+    if (!hasClip) return;
+    const start = clipStart ?? 0;
+    const post = (method: string, value?: unknown) =>
+      frameRef.current?.contentWindow?.postMessage(value === undefined ? { method } : { method, value }, VIMEO_PLAYER_ORIGIN);
+
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== VIMEO_PLAYER_ORIGIN) return;
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      let msg: { event?: string; data?: { seconds?: number } };
+      try {
+        msg = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+      } catch {
+        return;
+      }
+      if (msg?.event === "ready") {
+        post("addEventListener", "timeupdate");
+      } else if (msg?.event === "timeupdate") {
+        const seconds = Number(msg.data?.seconds);
+        if (!Number.isFinite(seconds)) return;
+        if (clipEnd !== null && seconds >= clipEnd) {
+          post("pause");
+          post("setCurrentTime", start);
+        } else if (seconds < start - 1) {
+          post("setCurrentTime", start);
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [hasClip, clipStart, clipEnd]);
+
   return (
     <EmbedVideoFrame
-      embedUrl={toVimeoEmbedUrl(src)}
+      embedUrl={toVimeoEmbedUrl(src, hasClip ? { start: clipStart, end: clipEnd } : null)}
+      frameRef={frameRef}
       allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share"
       // Vimeo checks the referrer for videos restricted to specific domains.
       referrerPolicy="strict-origin-when-cross-origin"
@@ -202,12 +284,19 @@ function EmbedVideoFrame({
   );
 }
 
+interface NativeVideoPlayerProps extends Omit<VideoPlayerProps, "segment"> {
+  clipStart: number | null;
+  clipEnd: number | null;
+}
+
 function NativeVideoPlayer({
   src,
+  clipStart,
+  clipEnd,
   startPosition = 0,
   onProgress,
   progressInterval = 10000,
-}: VideoPlayerProps) {
+}: NativeVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastReportRef = useRef(0);
   const hasSeenRef = useRef(false);
@@ -227,6 +316,37 @@ function NativeVideoPlayer({
     video.addEventListener("loadedmetadata", handleLoaded);
     return () => video.removeEventListener("loadedmetadata", handleLoaded);
   }, [startPosition]);
+
+  // Hold playback to the segment: begin at its start (unless a resume
+  // position already lies inside it), stop at its end and rewind to the start
+  // ready to replay, and pull any seek outside it back to the start.
+  // Registered after the resume effect, so it sees the resumed position.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || (clipStart === null && clipEnd === null)) return;
+    const start = clipStart ?? 0;
+    const outside = (t: number) => t < start - 0.5 || (clipEnd !== null && t >= clipEnd);
+
+    const handleLoaded = () => {
+      if (outside(video.currentTime)) video.currentTime = start;
+    };
+    const handleTimeUpdate = () => {
+      if (clipEnd !== null && video.currentTime >= clipEnd) {
+        video.pause();
+        video.currentTime = start;
+      } else if (video.currentTime < start - 0.5) {
+        video.currentTime = start;
+      }
+    };
+
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) handleLoaded();
+    video.addEventListener("loadedmetadata", handleLoaded);
+    video.addEventListener("timeupdate", handleTimeUpdate);
+    return () => {
+      video.removeEventListener("loadedmetadata", handleLoaded);
+      video.removeEventListener("timeupdate", handleTimeUpdate);
+    };
+  }, [clipStart, clipEnd]);
 
   // Progress reporting
   const reportProgress = useCallback(() => {

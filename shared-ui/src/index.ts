@@ -54,6 +54,8 @@ export { extractFileId, isGoogleDriveUrl, toEmbedUrl, toDriveThumbnailUrl } from
 export { isYouTubeUrl, getYouTubeId, toYouTubeEmbedUrl } from "./utils/youtube";
 export { isVimeoUrl, toVimeoEmbedUrl } from "./utils/vimeo";
 export { isInstagramUrl, toInstagramEmbedUrl } from "./utils/instagram";
+export { hasSegment, parseTimecode, formatTimecode, formatSegment, canPlaySegment } from "./utils/videoSegment";
+export type { VideoSegment } from "./utils/videoSegment";
 export { resolveMediaUrl } from "./utils/mediaUrls";
 export type { ResolveMediaUrlOptions } from "./utils/mediaUrls";
 

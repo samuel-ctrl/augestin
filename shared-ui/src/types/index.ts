@@ -61,6 +61,9 @@ export interface Topic {
   title: string;
   position: number;
   video_url?: string;
+  /** Part of the video this topic shows; both null means the whole video. */
+  video_start_seconds?: number | null;
+  video_end_seconds?: number | null;
   image_url?: string;
   has_notes: boolean;
   question_count: number;

@@ -1,7 +1,14 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { LoadingSpinner, Toast, useToast, Button } from "@shared";
+import type { Topic } from "@shared";
 import api from "../../api/client";
+import TopicVideoFields, {
+  NO_SEGMENT,
+  readSegmentInput,
+  segmentInputFromTopic,
+  type SegmentInput,
+} from "./TopicVideoFields";
 
 export default function TopicForm() {
   // Create: /self-study/books/:bookId/topics/new
@@ -14,6 +21,8 @@ export default function TopicForm() {
   const [resolvedBookId, setResolvedBookId] = useState(bookId || "");
   const [title, setTitle] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [segment, setSegment] = useState<SegmentInput>(NO_SEGMENT);
+  const [otherTopics, setOtherTopics] = useState<Topic[]>([]);
   const [imageUrl, setImageUrl] = useState("");
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
@@ -27,6 +36,7 @@ export default function TopicForm() {
           const t = res.data;
           setTitle(t.title);
           setVideoUrl(t.video_url || "");
+          setSegment(segmentInputFromTopic(t));
           setImageUrl(t.image_url || "");
           setResolvedBookId(t.book_id);
         })
@@ -38,13 +48,31 @@ export default function TopicForm() {
     }
   }, [topicId, isEdit, navigate]);
 
+  // The book's other topics, so their videos can be reused. Optional: if
+  // this fails the form still works, just without the reuse picker.
+  useEffect(() => {
+    if (!resolvedBookId) return;
+    api
+      .get<Topic[]>(`/books/${resolvedBookId}/topics`)
+      .then((res) => setOtherTopics((res.data || []).filter((t) => t.id !== topicId)))
+      .catch(() => setOtherTopics([]));
+  }, [resolvedBookId, topicId]);
+
+  const hasVideo = videoUrl.trim() !== "";
+  const parsedSegment = readSegmentInput(segment);
+  const segmentError = hasVideo ? parsedSegment.error : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (segmentError) return;
     setSaving(true);
     try {
       const payload = {
         title,
         video_url: videoUrl.trim() || null,
+        // Always sent, so turning the segment off on edit clears it.
+        video_start_seconds: hasVideo ? parsedSegment.start : null,
+        video_end_seconds: hasVideo ? parsedSegment.end : null,
         image_url: imageUrl.trim() || null,
       };
       if (isEdit) {
@@ -92,21 +120,14 @@ export default function TopicForm() {
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Video URL (optional)
-          </label>
-          <input
-            type="url"
-            value={videoUrl}
-            onChange={(e) => setVideoUrl(e.target.value)}
-            placeholder="YouTube, Vimeo, Instagram or Google Drive link"
-            className={inputClass}
-          />
-          <p className="mt-1 text-xs text-gray-400">
-            YouTube, Vimeo, Instagram (public posts only), Google Drive, or any direct video URL. Students must watch to complete this topic.
-          </p>
-        </div>
+        <TopicVideoFields
+          videoUrl={videoUrl}
+          onVideoUrlChange={setVideoUrl}
+          segment={segment}
+          onSegmentChange={setSegment}
+          otherTopics={otherTopics}
+          inputClass={inputClass}
+        />
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -131,7 +152,7 @@ export default function TopicForm() {
           >
             Cancel
           </Button>
-          <Button type="submit" color={isEdit ? "primary" : "success"} fullWidth disabled={saving}>
+          <Button type="submit" color={isEdit ? "primary" : "success"} fullWidth disabled={saving || !!segmentError}>
             {saving ? "Saving..." : isEdit ? "Update Topic" : "Create Topic"}
           </Button>
         </div>

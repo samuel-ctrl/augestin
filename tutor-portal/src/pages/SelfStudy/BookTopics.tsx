@@ -11,6 +11,8 @@ import {
   Button,
   MediaImage,
   useSetBreadcrumbs,
+  formatSegment,
+  hasSegment,
 } from "@shared";
 import type { Topic } from "@shared";
 import api from "../../api/client";
@@ -330,6 +332,8 @@ function TopicRow({
           {topic.video_url && (
             <span className="text-xs px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded">
               Video
+              {hasSegment({ start: topic.video_start_seconds, end: topic.video_end_seconds }) &&
+                ` · ${formatSegment({ start: topic.video_start_seconds, end: topic.video_end_seconds })}`}
             </span>
           )}
           {topic.has_notes && (

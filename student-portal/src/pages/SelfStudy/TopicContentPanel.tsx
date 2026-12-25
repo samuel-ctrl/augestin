@@ -48,7 +48,13 @@ export default function TopicContentPanel({
       {activeTab === "record" && (
         topic.video_url ? (
           <div>
-            <VideoPlayer src={assetUrl(topic.video_url)} />
+            {/* key: topics can share one URL with different segments, so
+                each topic gets a fresh player rather than a reused one. */}
+            <VideoPlayer
+              key={topic.id}
+              src={assetUrl(topic.video_url)}
+              segment={{ start: topic.video_start_seconds, end: topic.video_end_seconds }}
+            />
             <div className="mt-4">
               {isWatched ? (
                 <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-sm font-medium rounded-lg border border-green-200 dark:border-green-700">

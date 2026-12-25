@@ -1,3 +1,5 @@
+import { hasSegment, type VideoSegment } from "./videoSegment";
+
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 
 const YOUTUBE_HOSTNAMES = new Set([
@@ -40,7 +42,19 @@ export function isYouTubeUrl(url: string): boolean {
   return getYouTubeId(url) !== null;
 }
 
-export function toYouTubeEmbedUrl(url: string): string {
+/** A start timestamp pasted into the link: ?t=90, ?t=90s or ?start=90. */
+function startFromLink(url: string): number | null {
+  try {
+    const parsed = new URL(url);
+    const t = parsed.searchParams.get("t") || parsed.searchParams.get("start");
+    const seconds = t ? parseInt(t, 10) : NaN;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+  } catch {
+    return null;
+  }
+}
+
+export function toYouTubeEmbedUrl(url: string, segment?: VideoSegment | null): string {
   const id = getYouTubeId(url);
   if (!id) return "";
 
@@ -50,19 +64,11 @@ export function toYouTubeEmbedUrl(url: string): string {
   // and the student loses twenty seconds of the explanation.
   let embedUrl = `https://www.youtube-nocookie.com/embed/${id}?rel=0&enablejsapi=1`;
 
-  // Carry over a start timestamp (?t=90 / ?t=90s / ?start=90) if present.
-  try {
-    const parsed = new URL(url);
-    const t = parsed.searchParams.get("t") || parsed.searchParams.get("start");
-    if (t) {
-      const seconds = parseInt(t, 10);
-      if (Number.isFinite(seconds) && seconds > 0) {
-        embedUrl += `&start=${seconds}`;
-      }
-    }
-  } catch {
-    // unreachable: getYouTubeId already parsed the URL
-  }
+  // A topic's segment replaces any timestamp in the link. YouTube honours
+  // both start and end natively, and replays from start after the end.
+  const start = hasSegment(segment) ? segment.start ?? null : startFromLink(url);
+  if (start && start > 0) embedUrl += `&start=${start}`;
+  if (hasSegment(segment) && segment.end != null) embedUrl += `&end=${segment.end}`;
 
   return embedUrl;
 }

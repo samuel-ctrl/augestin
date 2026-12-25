@@ -21,6 +21,7 @@ from app.schemas.topic import (
 from app.services.book import get_book
 from app.services.progress import mark_topic_watched
 from app.services.topic import (
+    UNSET,
     create_topic,
     create_or_update_topic_notes,
     delete_topic,
@@ -44,6 +45,8 @@ def _topic_to_out(topic, has_notes: bool = False, question_count: int = 0) -> To
         title=topic.title,
         position=topic.position,
         video_url=topic.video_url,
+        video_start_seconds=topic.video_start_seconds,
+        video_end_seconds=topic.video_end_seconds,
         image_url=topic.image_url,
         has_notes=has_notes,
         question_count=question_count,
@@ -120,6 +123,8 @@ async def create_topic_endpoint(
             title=body.title,
             video_url=body.video_url,
             image_url=body.image_url,
+            video_start_seconds=body.video_start_seconds,
+            video_end_seconds=body.video_end_seconds,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -157,8 +162,18 @@ async def update_topic_endpoint(
     if topic is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found")
 
+    # Segment keys left out of the body keep the current segment; an explicit
+    # null clears it. Hence model_fields_set rather than the value alone.
+    sent = body.model_fields_set
     try:
-        topic = await update_topic(db, topic, title=body.title, video_url=body.video_url, image_url=body.image_url)
+        topic = await update_topic(
+            db, topic,
+            title=body.title,
+            video_url=body.video_url,
+            image_url=body.image_url,
+            video_start_seconds=body.video_start_seconds if "video_start_seconds" in sent else UNSET,
+            video_end_seconds=body.video_end_seconds if "video_end_seconds" in sent else UNSET,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 

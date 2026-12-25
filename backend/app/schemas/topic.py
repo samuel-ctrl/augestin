@@ -1,17 +1,26 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+# 24 hours: a sanity cap on typed timecodes, far beyond any real lesson.
+MAX_VIDEO_SECONDS = 24 * 60 * 60
 
 
 class TopicCreate(BaseModel):
     title: str
     video_url: str | None = None
+    video_start_seconds: int | None = Field(default=None, ge=0, le=MAX_VIDEO_SECONDS)
+    video_end_seconds: int | None = Field(default=None, gt=0, le=MAX_VIDEO_SECONDS)
     image_url: str | None = None
 
 
 class TopicUpdate(BaseModel):
     title: str | None = None
     video_url: str | None = None
+    # Unlike the other fields, null here means "clear it" (play the whole
+    # video). Leave the keys out of the body to keep the current segment.
+    video_start_seconds: int | None = Field(default=None, ge=0, le=MAX_VIDEO_SECONDS)
+    video_end_seconds: int | None = Field(default=None, gt=0, le=MAX_VIDEO_SECONDS)
     image_url: str | None = None
 
 
@@ -25,6 +34,8 @@ class TopicOut(BaseModel):
     title: str
     position: int
     video_url: str | None = None
+    video_start_seconds: int | None = None
+    video_end_seconds: int | None = None
     image_url: str | None = None
     has_notes: bool = False
     question_count: int = 0

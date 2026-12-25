@@ -1,3 +1,5 @@
+import { hasSegment, type VideoSegment } from "./videoSegment";
+
 const VIMEO_HOSTNAMES = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
 
 const VIDEO_ID_REGEX = /^\d+$/;
@@ -41,7 +43,7 @@ export function isVimeoUrl(url: string): boolean {
   return getVimeoVideo(url) !== null;
 }
 
-export function toVimeoEmbedUrl(url: string): string {
+export function toVimeoEmbedUrl(url: string, segment?: VideoSegment | null): string {
   const video = getVimeoVideo(url);
   if (!video) return "";
 
@@ -49,8 +51,15 @@ export function toVimeoEmbedUrl(url: string): string {
   // for YouTube. The cost is that the video owner's Vimeo stats don't count it.
   let embedUrl = `https://player.vimeo.com/video/${video.id}?${video.hash ? `h=${video.hash}&` : ""}dnt=1`;
 
-  const start = new URL(url).hash.match(START_TIME_REGEX)?.[1];
-  if (start) embedUrl += `#t=${start}`;
+  // A topic's segment replaces any start time in the link. The embed URL can
+  // only set the start (Vimeo ignores start_time/end_time here); VideoPlayer
+  // holds the end through the player's message API.
+  if (hasSegment(segment)) {
+    if (segment.start) embedUrl += `#t=${segment.start}s`;
+  } else {
+    const start = new URL(url).hash.match(START_TIME_REGEX)?.[1];
+    if (start) embedUrl += `#t=${start}`;
+  }
 
   return embedUrl;
 }
