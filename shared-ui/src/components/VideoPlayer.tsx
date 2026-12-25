@@ -31,7 +31,7 @@ export function VideoPlayer({
   if (isGoogleDriveUrl(src)) {
     player = <DriveVideoPlayer src={src} />;
   } else if (isYouTubeUrl(src)) {
-    player = <YouTubeVideoPlayer src={src} segment={clip} />;
+    player = <YouTubeVideoPlayer src={src} clipStart={clipStart} clipEnd={clipEnd} />;
   } else if (isVimeoUrl(src)) {
     player = <VimeoVideoPlayer src={src} clipStart={clipStart} clipEnd={clipEnd} />;
   } else if (isInstagramUrl(src)) {
@@ -89,11 +89,69 @@ function DriveVideoPlayer({ src }: { src: string }) {
   );
 }
 
-function YouTubeVideoPlayer({ src, segment }: { src: string; segment: VideoSegment | null }) {
+const YOUTUBE_PLAYER_ORIGIN = "https://www.youtube-nocookie.com";
+
+function YouTubeVideoPlayer({ src, clipStart, clipEnd }: { src: string; clipStart: number | null; clipEnd: number | null }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const hasClip = clipStart !== null || clipEnd !== null;
+
+  // start/end in the embed URL only set where playback begins and first
+  // stops: YouTube still lets the student drag the seek bar anywhere and play
+  // on past the end. So hold the segment through the player's message API.
+  // "listening" asks the embed to report its state; it then sends
+  // infoDelivery messages with currentTime several times a second. A time
+  // past the end pauses and rewinds to the start (ready to replay); a time
+  // before the start jumps to it. (Opening the video on youtube.com itself
+  // is outside our page and can't be limited.)
+  useEffect(() => {
+    if (!hasClip) return;
+    const start = clipStart ?? 0;
+    const send = (message: object) =>
+      frameRef.current?.contentWindow?.postMessage(JSON.stringify({ ...message, id: 1, channel: "widget" }), YOUTUBE_PLAYER_ORIGIN);
+    const command = (func: string, args: unknown[] = []) => send({ event: "command", func, args });
+
+    // Repeat the handshake until the player answers: before the iframe has
+    // loaded, a message to it is silently dropped.
+    let answered = false;
+    let tries = 0;
+    const handshake = window.setInterval(() => {
+      if (answered || ++tries > 120) window.clearInterval(handshake);
+      else send({ event: "listening" });
+    }, 250);
+
+    const onMessage = (e: MessageEvent) => {
+      if (!e.origin.endsWith("youtube-nocookie.com") && !e.origin.endsWith("youtube.com")) return;
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      let msg: { event?: string; info?: { currentTime?: number } | null };
+      try {
+        msg = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+      } catch {
+        return;
+      }
+      if (msg?.event === "onReady" || msg?.event === "initialDelivery") answered = true;
+      const t = msg?.info?.currentTime;
+      if (typeof t !== "number") return;
+      if (clipEnd !== null && t >= clipEnd - 0.25) {
+        command("pauseVideo");
+        command("seekTo", [start, true]);
+      } else if (t < start - 1) {
+        command("seekTo", [start, true]);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.clearInterval(handshake);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [hasClip, clipStart, clipEnd]);
+
+  const embedUrl = toYouTubeEmbedUrl(src, hasClip ? { start: clipStart, end: clipEnd } : null);
   return (
     <EmbedVideoFrame
-      // The segment rides in the embed URL (start/end), which YouTube enforces.
-      embedUrl={toYouTubeEmbedUrl(src, segment)}
+      // origin: YouTube asks for it when the page uses the player API, and
+      // reports playback state back to it.
+      embedUrl={hasClip && embedUrl ? `${embedUrl}&origin=${encodeURIComponent(window.location.origin)}` : embedUrl}
+      frameRef={frameRef}
       // No sandbox: sandboxing the YouTube player breaks playback ("Video unavailable").
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       referrerPolicy="strict-origin-when-cross-origin"
