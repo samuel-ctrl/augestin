@@ -52,6 +52,8 @@ export { iconMap, iconKeys } from "./constants/icons";
 // Utils
 export { extractFileId, isGoogleDriveUrl, toEmbedUrl, toDriveThumbnailUrl } from "./utils/googleDrive";
 export { isYouTubeUrl, getYouTubeId, toYouTubeEmbedUrl } from "./utils/youtube";
+export { isVimeoUrl, toVimeoEmbedUrl } from "./utils/vimeo";
+export { isInstagramUrl, toInstagramEmbedUrl } from "./utils/instagram";
 export { resolveMediaUrl } from "./utils/mediaUrls";
 export type { ResolveMediaUrlOptions } from "./utils/mediaUrls";
 

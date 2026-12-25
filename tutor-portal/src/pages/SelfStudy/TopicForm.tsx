@@ -100,11 +100,11 @@ export default function TopicForm() {
             type="url"
             value={videoUrl}
             onChange={(e) => setVideoUrl(e.target.value)}
-            placeholder="Google Drive or YouTube link"
+            placeholder="YouTube, Vimeo, Instagram or Google Drive link"
             className={inputClass}
           />
           <p className="mt-1 text-xs text-gray-400">
-            Google Drive, YouTube, or any direct video URL. Students must watch to complete this topic.
+            YouTube, Vimeo, Instagram (public posts only), Google Drive, or any direct video URL. Students must watch to complete this topic.
           </p>
         </div>
 

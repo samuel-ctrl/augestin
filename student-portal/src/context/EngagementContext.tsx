@@ -81,7 +81,7 @@ function isMediaPlaying(): boolean {
   for (const el of els) {
     if (!el.paused && !el.ended && el.readyState > 2) return true;
   }
-  // Drive and YouTube lessons are cross-origin iframes, so their playback
+  // Drive, YouTube, Vimeo and Instagram lessons are cross-origin iframes, so their playback
   // state is invisible to us. A focused iframe is the best proxy available:
   // the student clicked into the player, which is exactly what watching a
   // lesson looks like from out here. Without this, passive video-watching —

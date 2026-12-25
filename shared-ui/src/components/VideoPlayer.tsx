@@ -1,6 +1,8 @@
 import React, { useRef, useEffect, useCallback, useState } from "react";
 import { isGoogleDriveUrl, toEmbedUrl } from "../utils/googleDrive";
 import { isYouTubeUrl, toYouTubeEmbedUrl } from "../utils/youtube";
+import { isVimeoUrl, toVimeoEmbedUrl } from "../utils/vimeo";
+import { isInstagramUrl, toInstagramEmbedUrl } from "../utils/instagram";
 
 interface VideoPlayerProps {
   src: string;
@@ -21,6 +23,14 @@ export function VideoPlayer({
 
   if (isYouTubeUrl(src)) {
     return <YouTubeVideoPlayer src={src} />;
+  }
+
+  if (isVimeoUrl(src)) {
+    return <VimeoVideoPlayer src={src} />;
+  }
+
+  if (isInstagramUrl(src)) {
+    return <InstagramVideoPlayer src={src} />;
   }
 
   return <NativeVideoPlayer src={src} startPosition={startPosition} onProgress={onProgress} progressInterval={progressInterval} />;
@@ -53,12 +63,74 @@ function YouTubeVideoPlayer({ src }: { src: string }) {
   );
 }
 
+function VimeoVideoPlayer({ src }: { src: string }) {
+  return (
+    <EmbedVideoFrame
+      embedUrl={toVimeoEmbedUrl(src)}
+      allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share"
+      // Vimeo checks the referrer for videos restricted to specific domains.
+      referrerPolicy="strict-origin-when-cross-origin"
+      iframeClassName="w-full aspect-video rounded-lg"
+      errorHint="Check that the video's privacy settings allow embedding on other sites."
+    />
+  );
+}
+
+// Fits a portrait reel at the card's full 400px width, for when Instagram
+// never reports its height.
+const INSTAGRAM_FALLBACK_HEIGHT = 720;
+
+function InstagramVideoPlayer({ src }: { src: string }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(INSTAGRAM_FALLBACK_HEIGHT);
+
+  // Instagram's embed is a card (header, media, likes bar) whose height
+  // depends on the post, and it posts that height to the parent page as a
+  // MEASURE message. That is how Instagram's own embed.js sizes the frame,
+  // but it is not a documented API, hence the fixed fallback above.
+  useEffect(() => {
+    setHeight(INSTAGRAM_FALLBACK_HEIGHT);
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== "https://www.instagram.com") return;
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      try {
+        const msg = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+        const reported = msg?.type === "MEASURE" ? Number(msg.details?.height) : NaN;
+        if (reported >= 200 && reported <= 2000) setHeight(Math.ceil(reported));
+      } catch {
+        // Not a message we understand.
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [src]);
+
+  return (
+    <EmbedVideoFrame
+      embedUrl={toInstagramEmbedUrl(src)}
+      frameRef={frameRef}
+      // No sandbox: the card's links open instagram.com in a new tab.
+      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+      referrerPolicy="strict-origin-when-cross-origin"
+      // A phone-width card, centred: reels are portrait, and stretching the
+      // card to the page's width would make it taller than the screen.
+      wrapperClassName="mx-auto w-full max-w-[400px] rounded-lg border border-gray-200 bg-white"
+      iframeClassName="block w-full rounded-lg"
+      iframeStyle={{ height }}
+      errorHint="Check that the post is public. Posts from private accounts can't be embedded."
+    />
+  );
+}
+
 interface EmbedVideoFrameProps {
   embedUrl: string;
   allow: string;
   sandbox?: string;
   referrerPolicy?: React.HTMLAttributeReferrerPolicy;
+  wrapperClassName?: string;
   iframeClassName: string;
+  iframeStyle?: React.CSSProperties;
+  frameRef?: React.Ref<HTMLIFrameElement>;
   errorHint: string;
 }
 
@@ -67,7 +139,10 @@ function EmbedVideoFrame({
   allow,
   sandbox,
   referrerPolicy,
+  wrapperClassName = "bg-black rounded-lg",
   iframeClassName,
+  iframeStyle,
+  frameRef,
   errorHint,
 }: EmbedVideoFrameProps) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
@@ -91,7 +166,7 @@ function EmbedVideoFrame({
   }
 
   return (
-    <div className="relative bg-black rounded-lg">
+    <div className={`relative ${wrapperClassName}`}>
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-900 z-10 rounded-lg">
           <div className="text-center">
@@ -112,8 +187,10 @@ function EmbedVideoFrame({
           bar renders below the 16:9 box on narrower widths, and clipping turns
           "slightly short" into "controls gone". */}
       <iframe
+        ref={frameRef}
         src={embedUrl}
         className={iframeClassName}
+        style={iframeStyle}
         allow={allow}
         allowFullScreen
         sandbox={sandbox}

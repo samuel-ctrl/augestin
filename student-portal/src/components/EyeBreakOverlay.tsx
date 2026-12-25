@@ -22,6 +22,20 @@ const EXERCISE_SECONDS = 20;
 const ESCAPE_HATCH_SECONDS = 25;
 const FAILSAFE_SECONDS = 60;
 
+const YOUTUBE_ORIGIN = /^https:\/\/(www\.)?youtube(-nocookie)?\.com$/;
+const VIMEO_PLAYER_ORIGIN = "https://player.vimeo.com";
+
+/** The pause message an embedded player at this origin understands, or null. */
+function pauseCommandFor(origin: string): string | { method: string } | null {
+  if (YOUTUBE_ORIGIN.test(origin)) {
+    return JSON.stringify({ event: "command", func: "pauseVideo", args: [] });
+  }
+  if (origin === VIMEO_PLAYER_ORIGIN) {
+    return { method: "pause" }; // the format Vimeo's player.js sends
+  }
+  return null;
+}
+
 export default function EyeBreakOverlay({ onDone }: { onDone: () => void }) {
   const [elapsed, setElapsed] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -51,7 +65,8 @@ export default function EyeBreakOverlay({ onDone }: { onDone: () => void }) {
 
     // Lessons are usually cross-origin iframes, so there is no element to
     // pause. YouTube embeds carry enablejsapi=1 (shared-ui/utils/youtube.ts)
-    // and accept player commands over postMessage.
+    // and Vimeo's player always listens; both accept a pause command over
+    // postMessage, each in its own format.
     //
     // Deliberately NOT resumed on the way out. We can pause a cross-origin
     // player but we cannot read its state, so "resume everything" would also
@@ -60,8 +75,8 @@ export default function EyeBreakOverlay({ onDone }: { onDone: () => void }) {
     // a video start itself is a bug. Native <video>/<audio> above IS resumed,
     // because there we actually know what was playing.
     //
-    // Google Drive exposes no such API: a Drive video keeps playing behind
-    // the overlay. Known, accepted gap.
+    // Google Drive and Instagram expose no such API: their videos keep
+    // playing behind the overlay. Known, accepted gap.
     document.querySelectorAll("iframe").forEach((f) => {
       let origin: string;
       try {
@@ -69,12 +84,10 @@ export default function EyeBreakOverlay({ onDone }: { onDone: () => void }) {
       } catch {
         return; // srcdoc / about:blank / malformed — nothing to talk to
       }
-      if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(origin)) return;
+      const command = pauseCommandFor(origin);
+      if (command === null) return;
       try {
-        f.contentWindow?.postMessage(
-          JSON.stringify({ event: "command", func: "pauseVideo", args: [] }),
-          origin
-        );
+        f.contentWindow?.postMessage(command, origin);
       } catch {
         // Never let a best-effort courtesy take down the break itself.
       }
